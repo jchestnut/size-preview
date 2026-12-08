@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Size Preview</title>
+<!-- Jotform Custom Widget API -->
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: Roboto, Inter, -apple-system, "Segoe UI", Arial, sans-serif; }
+
+  /* Grey panel with the LIVE PREVIEW badge */
+  #panel {
+    position: relative;
+    height: 242px;
+    box-sizing: border-box;
+    padding: 44px 16px 16px;
+    background: #f4f5f7;
+    border: 1px solid #e6e6e6;
+    border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #badge {
+    position: absolute; top: 12px; left: 12px;
+    padding: 4px 10px;
+    font-size: 12px; font-weight: 700; letter-spacing: .5px;
+    color: #C61D23; background: #fbe4e5; border-radius: 12px;
+  }
+  /* The sign, drawn to scale */
+  #sign {
+    display: none;
+    box-sizing: border-box;
+    border: 2px solid #C61D23;
+    background: #fbf3f3;
+    border-radius: 2px;
+    align-items: center; justify-content: center;
+    text-align: center;
+    font-weight: 700; color: #C61D23;
+    line-height: 1.15;
+    overflow: hidden;
+    transition: width .2s, height .2s;
+  }
+  #empty { font-size: 14px; color: #8a8f9c; text-align: center; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <div id="panel">
+    <div id="badge">LIVE PREVIEW</div>
+    <div id="sign"></div>
+    <div id="empty">Enter a width and height<br>to see the preview</div>
+  </div>
+
+<script>
+/*
+  Size Preview widget for Jotform
+  --------------------------------
+  Draws the sign as a box in its real proportions, with the size inside.
+  Replaces the old HTML-in-a-calculation preview: Jotform now shows
+  calculation results as plain text, so that trick stopped working.
+  Widget parameters (set in the form builder):
+    widthField  : field ID of the total width in inches  (default 113)
+    heightField : field ID of the total height in inches (default 114)
+    panelHeight : height of the grey panel in pixels     (default 242)
+    customCSS   : extra CSS. Hooks: #panel, #badge, #sign, #empty
+  It checks the two fields every half second. It submits nothing.
+*/
+(function () {
+  var panel = document.getElementById('panel');
+  var sign = document.getElementById('sign');
+  var empty = document.getElementById('empty');
+  var wId = '113', hId = '114', last = null;
+
+  function setting(name, fallback) {
+    try {
+      var v = JFCustomWidget.getWidgetSetting(name);
+      return (v === undefined || v === null || v === '') ? fallback : String(v);
+    } catch (e) { return fallback; }
+  }
+
+  function readValues(res, ids) {
+    var out = {};
+    var list = (res && (res.data || res.fields || res.values || res.value)) || [];
+    if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = []; } }
+    if (Array.isArray(list)) {
+      list.forEach(function (item, i) {
+        if (item && typeof item === 'object' && ('value' in item)) {
+          var id = String(item.selector || item.id || item.qid || ids[i] || '').replace(/[^0-9]/g, '');
+          out[id || ids[i]] = item.value;
+        } else { out[ids[i]] = item; }
+      });
+    } else if (list && typeof list === 'object') {
+      Object.keys(list).forEach(function (k) {
+        var v = list[k];
+        out[String(k).replace(/[^0-9]/g, '')] = (v && typeof v === 'object' && 'value' in v) ? v.value : v;
+      });
+    }
+    return out;
+  }
+
+  function num(v) { var n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.]/g, '')); return isFinite(n) ? n : 0; }
+  function fmt(n) { return (Math.round(n * 100) / 100).toString(); }
+
+  function draw(w, h) {
+    var sig = w + 'x' + h;
+    if (sig === last) return;
+    last = sig;
+    if (!(w > 0 && h > 0)) {
+      sign.style.display = 'none';
+      empty.style.display = 'block';
+      return;
+    }
+    // Largest box with the sign's proportions that fits the panel's free space
+    var maxW = panel.clientWidth - 32, maxH = panel.clientHeight - 44 - 16;
+    var scale = Math.min(maxW / w, maxH / h);
+    var bw = Math.max(24, Math.round(w * scale)), bh = Math.max(24, Math.round(h * scale));
+    sign.style.width = bw + 'px';
+    sign.style.height = bh + 'px';
+    sign.style.fontSize = Math.max(11, Math.min(18, Math.round(Math.min(bw, bh) / 5))) + 'px';
+    sign.textContent = fmt(w) + '″ × ' + fmt(h) + '″';
+    sign.style.display = 'flex';
+    empty.style.display = 'none';
+  }
+
+  function check() {
+    var ids = [wId, hId];
+    JFCustomWidget.getFieldsValueById(ids, function (res) {
+      var v = readValues(res, ids);
+      draw(num(v[wId]), num(v[hId]));
+    });
+  }
+
+  JFCustomWidget.subscribe('ready', function () {
+    wId = setting('widthField', '113').replace(/[^0-9]/g, '') || '113';
+    hId = setting('heightField', '114').replace(/[^0-9]/g, '') || '114';
+    var ph = parseInt(setting('panelHeight', '242'), 10) || 242;
+    panel.style.height = ph + 'px';
+    var css = setting('customCSS', '');
+    if (css) { var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }
+    JFCustomWidget.requestFrameResize({ height: ph });
+    check();
+    setInterval(check, 500);
+    window.addEventListener('resize', function () { last = null; check(); });
+  });
+
+  JFCustomWidget.subscribe('submit', function () {
+    JFCustomWidget.sendSubmit({ valid: true, value: '' });
+  });
+})();
+</script>
+</body>
+</html>
