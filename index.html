@@ -68,10 +68,14 @@
   It also does the counting for the Tagify notice, because Jotform
   calculations can't count checked boxes or list rows without breaking
   the text that goes to the email/PDF:
-    brandFields     : brand checkbox fields   (default 180,183,184,185)
+    brandFields     : text field listing the checked brands, comma
+                      separated (default 196, Brands PDF)
     brandCountField : hidden Number field to fill with how many brands
                       are checked              (default 240)
-    priceField      : Pricing list widget     (default 152)
+    priceField      : text copy of the Pricing list, one row per line
+                      (default 154, Configurable List Data)
+  (Jotform only lets widgets read text-type fields, not checkboxes or
+  other widgets, so the counts come from those text copies.)
     priceRowsField  : hidden Number field to fill with how many pricing
                       rows have something in them (default 241)
   Those fields must be plain fields (not Form Calculations), or Jotform
@@ -82,7 +86,7 @@
   var sign = document.getElementById('sign');
   var empty = document.getElementById('empty');
   var wId = '113', hId = '114', last = null;
-  var brandIds = ['180', '183', '184', '185'], brandOut = '240', priceId = '152', rowsOut = '241';
+  var brandIds = ['196'], brandOut = '240', priceId = '154', rowsOut = '241';
   var lastBrand = null, lastRows = null;
 
   function setting(name, fallback) {
