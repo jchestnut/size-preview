@@ -64,12 +64,26 @@
     panelHeight : height of the grey panel in pixels     (default 242)
     customCSS   : extra CSS. Hooks: #panel, #badge, #sign, #empty
   It checks the two fields every half second. It submits nothing.
+
+  It also does the counting for the Tagify notice, because Jotform
+  calculations can't count checked boxes or list rows without breaking
+  the text that goes to the email/PDF:
+    brandFields     : brand checkbox fields   (default 180,183,184,185)
+    brandCountField : hidden Number field to fill with how many brands
+                      are checked              (default 240)
+    priceField      : Pricing list widget     (default 152)
+    priceRowsField  : hidden Number field to fill with how many pricing
+                      rows have something in them (default 241)
+  Those fields must be plain fields (not Form Calculations), or Jotform
+  would recalculate over them.
 */
 (function () {
   var panel = document.getElementById('panel');
   var sign = document.getElementById('sign');
   var empty = document.getElementById('empty');
   var wId = '113', hId = '114', last = null;
+  var brandIds = ['180', '183', '184', '185'], brandOut = '240', priceId = '152', rowsOut = '241';
+  var lastBrand = null, lastRows = null;
 
   function setting(name, fallback) {
     try {
@@ -122,17 +136,44 @@
     empty.style.display = 'none';
   }
 
+  // How many items a field's value holds (checked boxes or list rows)
+  function countItems(v, splitter) {
+    if (v === undefined || v === null || v === '') return 0;
+    if (Array.isArray(v)) return v.filter(function (x) { return String(x == null ? '' : (typeof x === 'object' && 'value' in x ? x.value : x)).trim() !== ''; }).length;
+    if (typeof v === 'object') return countItems(Object.keys(v).map(function (k) { return v[k]; }), splitter);
+    var s = String(v).trim();
+    if (!s) return 0;
+    if (s.charAt(0) === '[') { try { return countItems(JSON.parse(s), splitter); } catch (e) {} }
+    return s.split(splitter).filter(function (p) { return /[A-Za-z0-9]/.test(p); }).length;
+  }
+
+  function fill(id, n, prev) {
+    if (!id || String(n) === prev) return prev;
+    JFCustomWidget.setFieldsValueById([{ id: id, value: String(n) }]);
+    return String(n);
+  }
+
   function check() {
-    var ids = [wId, hId];
+    var ids = [wId, hId].concat(brandIds, priceId ? [priceId] : []);
     JFCustomWidget.getFieldsValueById(ids, function (res) {
       var v = readValues(res, ids);
       draw(num(v[wId]), num(v[hId]));
+      // brands: each checked box is one item (lines or comma-separated)
+      var brands = 0;
+      brandIds.forEach(function (id) { brands += countItems(v[id], /\r?\n|,\s*/); });
+      lastBrand = fill(brandOut, brands, lastBrand);
+      // pricing: one row per line
+      if (priceId) lastRows = fill(rowsOut, countItems(v[priceId], /\r?\n/), lastRows);
     });
   }
 
   JFCustomWidget.subscribe('ready', function () {
     wId = setting('widthField', '113').replace(/[^0-9]/g, '') || '113';
     hId = setting('heightField', '114').replace(/[^0-9]/g, '') || '114';
+    brandIds = setting('brandFields', brandIds.join(',')).split(',').map(function (s) { return s.replace(/[^0-9]/g, ''); }).filter(Boolean);
+    brandOut = setting('brandCountField', brandOut).replace(/[^0-9]/g, '');
+    priceId = setting('priceField', priceId).replace(/[^0-9]/g, '');
+    rowsOut = setting('priceRowsField', rowsOut).replace(/[^0-9]/g, '');
     var ph = parseInt(setting('panelHeight', '242'), 10) || 242;
     panel.style.height = ph + 'px';
     var css = setting('customCSS', '');
